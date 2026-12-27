@@ -1,0 +1,31 @@
+name: Rust CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  workspace:
+    name: Workspace checks (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Show project toolchain
+        run: |
+          rustc --version
+          cargo --version
+          rustup show active-toolchain
+
+      - name: Run the same checks as local development
+        shell: pwsh
+        run: ./tools/check.ps1
