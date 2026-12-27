@@ -1,0 +1,11 @@
+[package]
+name = "journey-server"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+journey-host.workspace = true

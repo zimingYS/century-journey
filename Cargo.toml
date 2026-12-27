@@ -1,0 +1,23 @@
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+resolver = "3"
+
+members = [
+    "apps/client",
+    "apps/server",
+    "crates/world",
+    "crates/sim",
+    "crates/host",
+]
+
+[workspace.dependencies]
+journey-world = { path = "crates/world" }
+journey-sim = { path = "crates/sim" }
+journey-host = { path = "crates/host" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
