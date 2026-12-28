@@ -40,3 +40,6 @@
 *.7z      binary
 *.dll     binary
 *.exe     binary
+
+# Git hooks run through sh, including on Windows
+tools/git-hooks/* text eol=lf
