@@ -8,7 +8,7 @@
 
 > **开发阶段 · M0**　当前目标为 `0.1.0`。仓库已建立五个 Rust 包和两个空程序入口，尚无可玩版本。上面的河湾是首个可玩原型的设计场景。
 
-[开始开发](#开始开发) · [工作区结构](#工作区结构) · [开发路线](#开发路线) · [M0 实施清单](docs/m0.md)
+[开始开发](#开始开发) · [工作区结构](#工作区结构) · [开发路线](#开发路线) · [M0 实施清单](docs/m0.md) · [贡献指南](CONTRIBUTING.md) · [Rust CI](https://github.com/zimingYS/century-journey/actions/workflows/ci.yml)
 
 ## 世界如何变化
 
@@ -25,12 +25,14 @@
 
 ## 开始开发
 
-准备支持 Rust 2024 Edition 的 Rust 工具链与 Cargo。进入包含根目录 [Cargo.toml](Cargo.toml) 的工作区，执行以下命令。
+安装 rustup，进入包含 [Cargo.toml](Cargo.toml) 的工作区。项目使用 [rust-toolchain.toml](rust-toolchain.toml) 中固定的版本。
 
 ```sh
-cargo check --workspace
-cargo test --workspace
+cargo check --workspace --locked
+cargo test --workspace --locked
 ```
+
+提交前用 PowerShell 7 运行 `pwsh -NoProfile -File ./tools/check.ps1`，执行与 GitHub Actions 相同的检查。
 
 两个程序入口可以分别启动。当前入口执行后会直接退出，尚未接入图形窗口或网络监听。
 
@@ -41,7 +43,7 @@ cargo run -p journey-server
 
 ### 第一项任务 · 跨接缝建墙
 
-从 [坐标规则](crates/world/src/coords.rs) 和 [地址转换](crates/world/src/grid.rs) 开始。在试验图中固定 `Y = 0`、`Z = 8`，从 `X = 1022` 向东放置一面长 5 米、高 1 米、厚 0.25 米的墙。
+计划在 `crates/world/src/coords.rs` 和 `grid.rs` 中实现坐标规则与地址转换。在试验图中固定 `Y = 0`、`Z = 8`，从 `X = 1022` 向东放置一面长 5 米、高 1 米、厚 0.25 米的墙。
 
 | 检查项   | 预期结果                                                             |
 |----------|----------------------------------------------------------------------|
@@ -50,17 +52,11 @@ cargo run -p journey-server
 | 材料体积 | 完整墙体占用 1.25 立方米，跨页引用不增加用料                         |
 | 拆除     | 两侧索引同时清除，任一侧都无法再选中旧墙                             |
 
-在 [seam.rs](crates/world/tests/seam.rs) 中补充上述用例后，可单独运行接缝测试。
-
-```sh
-cargo test -p journey-world --test seam
-```
-
-当前测试文件只记录了任务说明。若输出为 `0 tests`，说明还没有执行验收用例。更多边界条件和恢复场景见 [M0 实施清单](docs/m0.md)。
+待创建 `crates/world/tests/seam.rs` 后，可用 `cargo test -p journey-world --test seam` 单独运行接缝测试。当前尚无该测试目标，工作区输出 `0 tests` 时没有执行验收用例。更多边界条件和恢复场景见 [M0 实施清单](docs/m0.md)。
 
 ## 工作区结构
 
-项目采用单仓库和虚拟 Cargo 工作区。两个应用入口共用一套世界规则，包之间的直接依赖如下。
+项目采用单仓库和虚拟 Cargo 工作区。两个应用入口计划共用一套世界规则。下图是目标依赖关系，当前仍在搭建库入口。
 
 ```mermaid
 flowchart TD
@@ -77,8 +73,8 @@ flowchart TD
 | [crates/host](crates/host/)   | 管理会话、装载内容、推进世界、提交和恢复存档               |
 | [crates/sim](crates/sim/)     | 裁定施工权限与材料消耗，后续承载水文、生态、机械和生存规则 |
 | [crates/world](crates/world/) | 管理坐标、区块、材料页、构件与几何查询                     |
-| [content/base](content/base/) | 原版内容定义，与客户端的美术资源分开维护                   |
-| [scenarios](scenarios/)       | 保存可复现的场景输入、初始条件和操作顺序                   |
+| `content/base/`（规划） | 原版内容定义，与客户端的美术资源分开维护                   |
+| `scenarios/`（规划）       | 保存可复现的场景输入、初始条件和操作顺序                   |
 
 **同一个世界只有一个写入者。** 单机由本地 Host 推进，联机由房主或独立服务器上的 Host 推进。以凿开渠壁为例，客户端提交开孔请求，模拟层检查权限和用料，世界层计算几何变化，Host 统一保存结果。重发同一次请求不能再次扣料。详见 [架构决策 0001](docs/decisions/0001-world-ownership.md)。
 

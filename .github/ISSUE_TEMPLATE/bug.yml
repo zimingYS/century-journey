@@ -1,0 +1,35 @@
+name: 缺陷报告
+description: 提供最少的操作步骤，让其他人能够复现问题。
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: 请移除日志中的令牌、个人路径、地址及私人存档。安全问题请直接联系仓库所有者。
+  - type: input
+    id: version
+    attributes:
+      label: 版本和环境
+      description: 给出提交号或版本、操作系统，构建问题请附 rustc -Vv 的输出。
+      placeholder: "例如 b228b8f，Windows 11，Rust 1.101.0"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 如何复现
+      description: 从干净检出或最小场景开始，写出运行命令、初始状态和操作顺序。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: 实际结果
+      description: 注明复现频率和首次出错的位置，可附脱敏后的日志片段。
+    validations:
+      required: true
