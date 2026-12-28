@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 私密报告安全漏洞
+    url: https://github.com/zimingYS/century-journey/security/advisories/new
+    about: 请通过此渠道私下报告安全问题，避免在公开 Issue 中泄露细节。
