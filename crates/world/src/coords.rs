@@ -1,4 +1,5 @@
 //! 世界坐标的实现
+//! 世界尺寸、世界坐标、合法性与环绕
 //! Used to define the world coordinate system
 
 /// 世界尺寸
