@@ -1,0 +1,295 @@
+use crate::coords::{WorldPos, WorldSize};
+use crate::grid::{
+    ChunkPos, LocalPos, PageLocalPos, PagePos, join_local_pos, join_world_pos, split_local_pos,
+    split_world_pos,
+};
+
+fn test_world() -> WorldSize {
+    WorldSize::new(1024, 512, -256, 512).unwrap()
+}
+
+fn assert_split(world: (i32, i32, i32), expect_chunk: (i32, i32, i32), expect_local: (u8, u8, u8)) {
+    let wp = WorldPos::new(world.0, world.1, world.2);
+    let (cp, lp) = split_world_pos(wp);
+
+    assert_eq!(
+        (cp.x(), cp.y(), cp.z()),
+        expect_chunk,
+        "chunk for world {world:?}"
+    );
+    assert_eq!(
+        (lp.x(), lp.y(), lp.z()),
+        expect_local,
+        "local for world {world:?}"
+    );
+}
+
+/// 世界坐标在正负数和区块边界的拆分结果
+#[test]
+fn split_acceptance_table() {
+    assert_split((0, 0, 0), (0, 0, 0), (0, 0, 0));
+    assert_split((31, 31, 31), (0, 0, 0), (31, 31, 31));
+    assert_split((32, 32, 32), (1, 1, 1), (0, 0, 0));
+    assert_split((33, 65, 97), (1, 2, 3), (1, 1, 1));
+    assert_split((-1, -1, -1), (-1, -1, -1), (31, 31, 31));
+    assert_split((-32, -32, -32), (-1, -1, -1), (0, 0, 0));
+    assert_split((-33, -33, -33), (-2, -2, -2), (31, 31, 31));
+    assert_split((100, -20, 65), (3, -1, 2), (4, 12, 1));
+}
+
+/// 边界样本拆分后重新合并还原世界坐标
+#[test]
+fn split_then_join_roundtrip_boundary_samples() {
+    // 覆盖 i32 边界和关键分界点
+    let samples: &[i32] = &[
+        i32::MIN,
+        i32::MIN + 1,
+        -1024,
+        -33,
+        -32,
+        -31,
+        -1,
+        0,
+        1,
+        31,
+        32,
+        33,
+        1024,
+        i32::MAX - 1,
+        i32::MAX,
+    ];
+
+    for &x in samples {
+        for &y in samples {
+            for &z in samples {
+                let wp = WorldPos::new(x, y, z);
+                let (cp, lp) = split_world_pos(wp);
+                let recombined =
+                    join_world_pos(cp, lp).expect("split 的输出一定能无溢出地组合回原坐标");
+                assert_eq!(
+                    (recombined.x, recombined.y, recombined.z),
+                    (x, y, z),
+                    "roundtrip mismatch for ({x}, {y}, {z})"
+                );
+            }
+        }
+    }
+}
+
+/// 合并坐标溢出时返回 None
+#[test]
+fn join_overflow_returns_none() {
+    // 极端 chunk 坐标乘 CHUNK_SIZE 直接溢出
+    let over = ChunkPos::new(i32::MAX, 0, 0);
+    let under = ChunkPos::new(0, i32::MIN, 0);
+    let zero_local = LocalPos::new(0, 0, 0).unwrap();
+
+    assert!(join_world_pos(over, zero_local).is_none());
+    assert!(join_world_pos(under, zero_local).is_none());
+
+    let near_max = ChunkPos::new(i32::MAX / 32, 0, 0);
+
+    let local31 = LocalPos::new(31, 0, 0).unwrap();
+    assert!(join_world_pos(near_max, local31).is_some());
+}
+
+struct LocateTestCase {
+    input: WorldPos,
+    expected: Option<(ChunkPos, LocalPos)>,
+}
+
+/// 世界坐标定位的合法与越界场景
+#[test]
+fn locate_acceptance_table() {
+    let world = test_world();
+
+    let cases = [
+        // 合法场景
+        LocateTestCase {
+            input: WorldPos::new(0, 0, 0),
+            expected: Some((ChunkPos::new(0, 0, 0), LocalPos::new(0, 0, 0).unwrap())),
+        },
+        LocateTestCase {
+            input: WorldPos::new(1023, 0, 8),
+            expected: Some((ChunkPos::new(31, 0, 0), LocalPos::new(31, 0, 8).unwrap())),
+        },
+        LocateTestCase {
+            input: WorldPos::new(1024, 0, 8),
+            expected: Some((ChunkPos::new(0, 0, 0), LocalPos::new(0, 0, 8).unwrap())),
+        },
+        LocateTestCase {
+            input: WorldPos::new(-1, 0, 8),
+            expected: Some((ChunkPos::new(31, 0, 0), LocalPos::new(31, 0, 8).unwrap())),
+        },
+        LocateTestCase {
+            input: WorldPos::new(100, -20, 65),
+            expected: Some((ChunkPos::new(3, -1, 2), LocalPos::new(4, 12, 1).unwrap())),
+        },
+        // 非法场景
+        LocateTestCase {
+            input: WorldPos::new(0, -257, 0),
+            expected: None,
+        },
+        LocateTestCase {
+            input: WorldPos::new(0, 512, 0),
+            expected: None,
+        },
+        LocateTestCase {
+            input: WorldPos::new(0, 0, -1),
+            expected: None,
+        },
+        LocateTestCase {
+            input: WorldPos::new(0, 0, 512),
+            expected: None,
+        },
+    ];
+
+    for case in cases {
+        assert_eq!(
+            world.locate(case.input),
+            case.expected,
+            "locate 结果不匹配，输入坐标：{:?}",
+            case.input
+        );
+    }
+}
+
+/// 定位后合并得到归一化坐标
+#[test]
+fn locate_then_join_matches_normalized() {
+    let world = test_world();
+
+    let samples: &[(i32, i32, i32)] = &[
+        // 合法：内点、X 环绕（正向/负向/多圈）、Y/Z 边界
+        (0, 0, 0),
+        (1023, 0, 8),
+        (1024, 0, 8),
+        (-1, 0, 8),
+        (100, -20, 65),
+        (2048, 0, 8),
+        (-1025, 0, 8),
+        (0, -256, 0),
+        (0, 511, 511),
+        (1023, 511, 511),
+        // 非法：Y、Z 越界
+        (0, -257, 0),
+        (0, 512, 0),
+        (0, 0, -1),
+        (0, 0, 512),
+    ];
+
+    for &(x, y, z) in samples {
+        let wp = WorldPos::new(x, y, z);
+        let located = world.locate(wp);
+        let normalized = world.normalize(wp);
+
+        match (located, normalized) {
+            (Some((cp, lp)), Some(norm)) => {
+                let joined = join_world_pos(cp, lp)
+                    .expect("locate 的输出一定能无溢出地组合回规范化后的世界坐标");
+                assert_eq!(
+                    (joined.x, joined.y, joined.z),
+                    (norm.x, norm.y, norm.z),
+                    "locate→join 不等于 normalize 结果 for ({x}, {y}, {z})"
+                );
+            }
+            (None, None) => {
+                // 二者一致拒绝，无需断言
+            }
+            (l, n) => panic!(
+                "locate 与 normalize 对 ({x}, {y}, {z}) 判定不一致: \
+                 locate={l:?}, normalize={n:?}"
+            ),
+        }
+    }
+}
+
+#[test]
+fn split_local_pos_acceptance_table() {
+    let cases = [
+        ((0, 0, 0), (0, 0, 0), (0, 0, 0)),
+        ((15, 15, 15), (0, 0, 0), (15, 15, 15)),
+        ((16, 0, 0), (1, 0, 0), (0, 0, 0)),
+        ((0, 16, 0), (0, 1, 0), (0, 0, 0)),
+        ((0, 0, 16), (0, 0, 1), (0, 0, 0)),
+        ((16, 16, 16), (1, 1, 1), (0, 0, 0)),
+        ((17, 2, 19), (1, 0, 1), (1, 2, 3)),
+        ((20, 18, 31), (1, 1, 1), (4, 2, 15)),
+        ((31, 31, 31), (1, 1, 1), (15, 15, 15)),
+    ];
+
+    for (input, expected_page, expected_local) in cases {
+        let local_pos = LocalPos::new(input.0, input.1, input.2).unwrap();
+
+        let (page_pos, page_local_pos) = split_local_pos(local_pos);
+
+        assert_eq!(
+            (page_pos.x(), page_pos.y(), page_pos.z()),
+            expected_page,
+            "PagePos 拆分错误，输入：{input:?}"
+        );
+
+        assert_eq!(
+            (page_local_pos.x(), page_local_pos.y(), page_local_pos.z()),
+            expected_local,
+            "PageLocalPos 拆分错误，输入：{input:?}"
+        );
+    }
+}
+
+#[test]
+fn join_local_pos_acceptance_table() {
+    let cases = [
+        ((0, 0, 0), (0, 0, 0), (0, 0, 0)),
+        ((0, 0, 0), (15, 15, 15), (15, 15, 15)),
+        ((1, 0, 0), (0, 0, 0), (16, 0, 0)),
+        ((0, 1, 0), (0, 0, 0), (0, 16, 0)),
+        ((0, 0, 1), (0, 0, 0), (0, 0, 16)),
+        ((1, 1, 1), (0, 0, 0), (16, 16, 16)),
+        ((1, 0, 1), (1, 2, 3), (17, 2, 19)),
+        ((1, 1, 1), (4, 2, 15), (20, 18, 31)),
+        ((1, 1, 1), (15, 15, 15), (31, 31, 31)),
+    ];
+
+    for (page, page_local, expected_local) in cases {
+        let page_pos = PagePos::new(page.0, page.1, page.2).unwrap();
+
+        let page_local_pos = PageLocalPos::new(page_local.0, page_local.1, page_local.2).unwrap();
+
+        let local_pos = join_local_pos(page_pos, page_local_pos);
+
+        assert_eq!(
+            (local_pos.x(), local_pos.y(), local_pos.z()),
+            expected_local,
+            "LocalPos 组合错误，PagePos：{page:?}，PageLocalPos：{page_local:?}"
+        );
+    }
+}
+
+#[test]
+fn split_then_join_local_pos_roundtrip() {
+    let samples = [
+        (0, 0, 0),
+        (15, 15, 15),
+        (16, 0, 0),
+        (0, 16, 0),
+        (0, 0, 16),
+        (16, 16, 16),
+        (17, 2, 19),
+        (20, 18, 31),
+        (31, 31, 31),
+    ];
+
+    for (x, y, z) in samples {
+        let original = LocalPos::new(x, y, z).unwrap();
+
+        let (page_pos, page_local_pos) = split_local_pos(original);
+
+        let restored = join_local_pos(page_pos, page_local_pos);
+
+        assert_eq!(
+            restored, original,
+            "LocalPos 往返转换失败，原始坐标：({x}, {y}, {z})"
+        );
+    }
+}

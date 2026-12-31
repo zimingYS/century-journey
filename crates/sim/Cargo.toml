@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+journey-world.workspace = true
 
 [lints]
 workspace = true
