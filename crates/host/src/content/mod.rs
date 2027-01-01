@@ -1,7 +1,9 @@
 mod catalog;
 mod definition;
 mod key;
+mod loader;
 
 pub use self::catalog::{MaterialCatalog, MaterialCatalogError};
 pub use self::definition::{MaterialDefinition, MaterialDefinitionError};
 pub use self::key::{MaterialKey, MaterialKeyError};
+pub use self::loader::{MaterialLoadError, discover_material_files, load_material_file};
