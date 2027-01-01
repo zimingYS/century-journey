@@ -112,14 +112,45 @@ pub fn load_material_file(path: &Path) -> Result<MaterialDefinition, MaterialLoa
 
 /// 根据目录批量加载材料定义文件
 pub fn load_material_directory(directory: &Path) -> Result<MaterialCatalog, MaterialLoadError> {
-    let files = discover_material_files(directory)?;
     let mut catalog = MaterialCatalog::new();
+
+    register_material_directory(directory, &mut catalog)?;
+
+    Ok(catalog)
+}
+
+/// 在已有注册表内注册
+fn register_material_directory(
+    directory: &Path,
+    catalog: &mut MaterialCatalog,
+) -> Result<(), MaterialLoadError> {
+    let files = discover_material_files(directory)?;
 
     for path in files {
         let definition = load_material_file(&path)?;
         catalog
             .register(definition)
             .map_err(|source| MaterialLoadError::RegisterMaterial { path, source })?;
+    }
+
+    Ok(())
+}
+
+/// 多个内容包联合加载
+/// `base_pack` 为原版基础内容，
+/// `additional_packs` 为拓展包内容或模组内容,传入的是目录数组
+pub fn load_material_packs(
+    base_pack: &Path,
+    additional_packs: &[PathBuf],
+) -> Result<MaterialCatalog, MaterialLoadError> {
+    let mut catalog = MaterialCatalog::new();
+
+    let base_materials = base_pack.join("materials");
+    register_material_directory(&base_materials, &mut catalog)?;
+
+    for pack in additional_packs {
+        let materials_dir = pack.join("materials");
+        register_material_directory(&materials_dir, &mut catalog)?;
     }
 
     Ok(catalog)

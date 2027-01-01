@@ -11,4 +11,5 @@ pub use self::definition::{MaterialDefinition, MaterialDefinitionError};
 pub use self::key::{MaterialKey, MaterialKeyError};
 pub use self::loader::{
     MaterialLoadError, discover_material_files, load_material_directory, load_material_file,
+    load_material_packs,
 };
